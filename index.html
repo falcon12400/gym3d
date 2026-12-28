@@ -5324,18 +5324,46 @@ for(const mr of (S.mirrors||[])){const w=walls[mr.wall],{a,b}=w,yAt=x=>a[1]+(b[1
 document.getElementById('b_mirror').onclick=e=>{const on=e.target.classList.toggle('on');mirrors.forEach(m=>m.visible=on);};
 // 地磚反光：即時倒影，越斜看越亮，縫線處不反光
 let gloss=null;
-if(TX){const shader={uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},rect:{value:new THREE.Vector4(...TX.floor.rect)}},
+if(TX){const lampPos=(TX.lamps.length?TX.lamps:[[0,0,-9]]).map(l=>V(...l)),N=lampPos.length;
+const shader={uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},rect:{value:new THREE.Vector4(...TX.floor.rect)},lamps:{value:lampPos}},
   vertexShader:`uniform mat4 textureMatrix;varying vec4 vUv;varying vec3 vW;
     void main(){vUv=textureMatrix*vec4(position,1.);vW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader:`uniform sampler2D tDiffuse;uniform vec4 rect;varying vec4 vUv;varying vec3 vW;
-    void main(){vec3 s=vec3(0.);for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
-        s+=texture2DProj(tDiffuse,vUv+vec4(float(i)*.0022*vUv.w,float(j)*.0022*vUv.w,0.,0.)).rgb;}s/=25.;
-      float c=clamp(normalize(cameraPosition-vW).y,0.,1.);float a=.17+.55*pow(1.-c,3.);
-      vec2 f=fract((vec2(vW.x,-vW.z)-rect.xy)/(rect.zw-rect.xy));vec2 d=min(f,1.-f)*(rect.zw-rect.xy);
-      a*=mix(.35,1.,smoothstep(.003,.009,min(d.x,d.y)));
-      a=max(a,.8*smoothstep(.93,1.,max(s.r,max(s.g,s.b))));gl_FragColor=vec4(s,a);}`};
-  gloss=new THREE.Reflector(new THREE.ShapeGeometry(new THREE.Shape(floorPts.map(p=>new THREE.Vector2(p[0],p[1])))),{textureWidth:1024,textureHeight:1024,clipBias:.002,shader});
-  gloss.material.transparent=true;gloss.material.depthWrite=false;gloss.rotation.x=-Math.PI/2;gloss.position.y=.006;scene.add(gloss);
+  // 磁磚反光：粗糙的高光（偏離正反射角仍有柔光）＋ 每塊磚微微不平 ＋ 表面細紋 ＋ 模糊倒影
+  fragmentShader:`uniform sampler2D tDiffuse;uniform vec4 rect;uniform vec3 lamps[${N}];varying vec4 vUv;varying vec3 vW;
+    float hash(vec2 p){p=fract(p*vec2(.1031,.1137));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+    float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+    float lobe(float nh,float r){float a=r*r,d=nh*nh*(a-1.)+1.;float k=a/d;return k*k;}
+    void main(){
+      vec2 size=rect.zw-rect.xy,t=(vec2(vW.x,-vW.z)-rect.xy)/size,id=floor(t),f=fract(t),e=min(f,1.-f)*size;
+      float joint=smoothstep(.003,.009,min(e.x,e.y));
+      vec3 toCam=cameraPosition-vW;float dist=length(toCam);vec3 V=toCam/dist;
+      vec2 p=vW.xz;float fade=1./(1.+dist*.12);
+      vec2 tilt=(vec2(hash(id),hash(id+7.3))-.5)*.035;
+      vec2 wave=(vec2(noise(p*7.),noise(p*7.+31.))-.5)*.05+(vec2(noise(p*45.),noise(p*45.+17.))-.5)*.09*fade;
+      vec3 n=normalize(vec3(tilt.x+wave.x,1.,tilt.y+wave.y));
+      float wear=noise(p*2.3)*.6+noise(p*11.)*.4;          // 每個地方亮度略有不同
+      float rough=.19+.05*wear;
+      float nv=clamp(dot(n,V),0.,1.),graze=pow(1.-nv,4.);
+      float spec=0.;
+      for(int i=0;i<${N};i++){vec3 L=lamps[i]-vW;float d2=dot(L,L);L*=inversesqrt(d2);
+        float nh=clamp(dot(n,normalize(L+V)),0.,1.);
+        spec+=(.085*lobe(nh,rough)+.008*lobe(nh,.55))*(1./(1.+.03*d2));}
+      spec*=(.6+.6*graze)*(.82+.3*wear)*(.86+.28*hash(id+3.1))*mix(.3,1.,joint);
+      spec=.34*(1.-exp(-spec/.34));                          // 亮部柔和，不會死白
+      // 倒影：依表面起伏扭曲、用螺旋取樣模糊
+      vec2 uv=vUv.xy/vUv.w+(tilt+wave)*.12*fade;
+      float spin=hash(gl_FragCoord.xy)*6.283,radius=(.008+.016*rough)*(.5+fade);
+      vec3 s=vec3(0.);
+      for(int k=0;k<24;k++){float r=sqrt((float(k)+.5)/24.),g=float(k)*2.39996+spin;
+        s+=texture2D(tDiffuse,uv+vec2(cos(g),sin(g))*r*radius).rgb;}
+      s/=24.;
+      float amount=(.07+.45*graze)*(.9+.2*wear)*mix(.35,1.,joint);
+      vec3 light=vec3(1.,.97,.92)*spec*(1.-amount*.5);
+      gl_FragColor=vec4(s*amount+light,amount);}`};
+  gloss=new THREE.Reflector(new THREE.ShapeGeometry(new THREE.Shape(floorPts.map(p=>new THREE.Vector2(p[0],p[1])))),{textureWidth:768,textureHeight:768,clipBias:.002,shader});
+  // 顏色已乘過透明度，高光是直接加亮
+  Object.assign(gloss.material,{transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor});gloss.rotation.x=-Math.PI/2;gloss.position.y=.006;scene.add(gloss);
   // 天花板的燈（位置由照片推得），只有從下面或倒影裡看得到
   const disc=(r,o,p)=>{const m=new THREE.Mesh(new THREE.CircleGeometry(r,16),new THREE.MeshBasicMaterial({color:0xffffff,transparent:o<1,opacity:o,depthWrite:false}));
     m.rotation.x=Math.PI/2;m.position.copy(p);model.add(m);};
