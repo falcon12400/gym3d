@@ -16,9 +16,15 @@ button,select{font-size:14px;padding:9px 12px;border-radius:8px;border:0;backgro
 button.on{background:#ffc23d}
 #photo{position:fixed;display:none;pointer-events:none}
 #info{position:fixed;top:8px;left:8px;right:8px;font-size:12px;text-shadow:0 0 4px #000}
+#walk{position:fixed;inset:0;display:none;pointer-events:none;z-index:3;user-select:none;-webkit-user-select:none}
+#walk .top{position:absolute;left:0;right:0;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding-right:12px}
+#walk button{pointer-events:auto}
+#stick{position:absolute;left:18px;bottom:24px;width:128px;height:128px;border-radius:50%;background:#0006;border:2px solid #fff8;pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:#fffc}
 #b_cams,#shot,#alphaWrap{display:none}</style></head><body>
 <img id="photo" alt="">
 <div id="info">單指旋轉、雙指縮放與平移。尺寸為照片估算值。</div>
+<div id="walk"><div id="stick"><div id="knob"></div></div><div class="top"><button id="w_h"></button><button id="w_exit">離開</button></div></div>
 <div id="panel">
 <div id="p_show">
 <button id="b_model" class="on">模型</button><button id="b_points">掃描點</button><button id="b_mirror" class="on">鏡子</button><button id="b_labels">名稱</button><button id="b_gloss" class="on">反光</button><button id="b_gear" class="on">器材</button><button id="b_cams">拍攝點</button>
@@ -5398,7 +5404,7 @@ function size(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.as
     Object.assign(photo.style,{left:(w-pw)/2+'px',top:(h-110-ph)/2+'px',width:pw+'px',height:ph+'px'});}
   else{camera.clearViewOffset();camera.fov=fov;}
   camera.updateProjectionMatrix();}
-function home(){fov=55;person(true);shot=null;photo.style.display='none';sel.value='';controls.enabled=true;camera.up.set(0,1,0);
+function home(){stopWalk();fov=55;person(true);shot=null;photo.style.display='none';sel.value='';controls.enabled=true;camera.up.set(0,1,0);
   camera.position.set(6,9,8);controls.target.set(-3,0.5,0);controls.update();size();}
 // 俯視固定大門朝上（站在中央面向大門：右邊 B、下面 C、左邊 D），距離依螢幕比例調整
 function top_(){home();const d=Math.max(19,15.5/camera.aspect)/(2*Math.tan(27.5*Math.PI/180))+2;
@@ -5416,6 +5422,56 @@ for(const [id,o] of [['model',model],['points',points],['cams',cams],['labels',l
   b.onclick=()=>{o.visible=!o.visible;b.classList.toggle('on',o.visible);};}
 document.getElementById('b_gloss').onclick=e=>{const on=e.target.classList.toggle('on');if(gloss)gloss.visible=on;};
 document.getElementById('b_gear').onclick=e=>{const on=e.target.classList.toggle('on');for(const o of gear)o.visible=on;};
+// 第一人稱走動。位置用平面圖座標，yaw=0 面向大門（+x）
+const walk={on:false,x:-2,y:.3,yaw:0,pitch:-.08,tall:175,mx:0,my:0,keys:{},last:0};
+const blocks=[S.walls.map(w=>w[0]),...S.items.filter(i=>i.name==='柱子'||i.name==='門邊柱子').map(i=>i.points)];
+function free(x,y,r=.22){
+  for(let n=0;n<blocks.length;n++){const poly=blocks[n];let inside=false;
+    for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [ax,ay]=poly[j],[bx,by]=poly[i];
+      if((ay>y)!==(by>y)&&x<ax+(bx-ax)*(y-ay)/(by-ay))inside=!inside;
+      const t=Math.max(0,Math.min(1,((x-ax)*(bx-ax)+(y-ay)*(by-ay))/((bx-ax)**2+(by-ay)**2)));
+      if(Math.hypot(x-ax-t*(bx-ax),y-ay-t*(by-ay))<r)return false;}
+    if(inside!==(n===0))return false;}  // 要在牆內、柱子外
+  return true;}
+function eye(){const h=walk.tall/100-.11;  // 眼睛約比身高低 11 公分
+  camera.position.copy(V(walk.x,walk.y,h));
+  const c=Math.cos(walk.pitch);camera.lookAt(V(walk.x+Math.cos(walk.yaw)*c,walk.y+Math.sin(walk.yaw)*c,h+Math.sin(walk.pitch)));}
+function walkStep(dt){const k=walk.keys,
+    f=Math.max(-1,Math.min(1,walk.my+(k.w||k.arrowup?1:0)-(k.s||k.arrowdown?1:0))),
+    r=Math.max(-1,Math.min(1,walk.mx+(k.d||k.arrowright?1:0)-(k.a||k.arrowleft?1:0)));
+  const c=Math.cos(walk.yaw),n=Math.sin(walk.yaw),speed=1.3*dt;  // 一般步行速度
+  const dx=(f*c+r*n)*speed,dy=(f*n-r*c)*speed;
+  if(free(walk.x+dx,walk.y))walk.x+=dx;   // 兩軸分開判斷，貼牆時可以滑著走
+  if(free(walk.x,walk.y+dy))walk.y+=dy;
+  eye();}
+(function tick(t){requestAnimationFrame(tick);const dt=Math.min(.05,((t||0)-walk.last)/1000);walk.last=t||0;if(walk.on&&dt>0)walkStep(dt);})();
+// 手機螢幕放不下人眼的完整視野：直拿時上下看得多、橫拿時左右看得寬
+const walkFov=()=>innerWidth<innerHeight?78:62;
+const hud=document.getElementById('walk'),tallBtn=document.getElementById('w_h');
+function setTall(h){walk.tall=h;tallBtn.textContent=`身高 ${h}`;if(walk.on)eye();}
+tallBtn.onclick=()=>setTall(walk.tall>=180?170:walk.tall+5);setTall(175);
+function startWalk(){home();openPanel(null);walk.on=true;controls.enabled=false;fov=walkFov();size();hud.style.display='block';
+  for(const id of ['bar','info'])document.getElementById(id).style.display='none';eye();}
+function stopWalk(){if(!walk.on)return;walk.on=false;walk.mx=walk.my=0;walk.keys={};controls.enabled=true;hud.style.display='none';
+  document.getElementById('bar').style.display='flex';document.getElementById('info').style.display='';}
+document.getElementById('w_exit').onclick=()=>home();
+addEventListener('resize',()=>{if(walk.on){fov=walkFov();size();eye();}});
+// 搖桿
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');let sid=null;
+function push(e){const b=stick.getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/45,y=(e.clientY-b.top-b.height/2)/45;
+  const l=Math.hypot(x,y);if(l>1){x/=l;y/=l;}walk.mx=x;walk.my=-y;knob.style.transform=`translate(${x*38}px,${y*38}px)`;}
+function release(e){if(e.pointerId!==sid)return;sid=null;walk.mx=walk.my=0;knob.style.transform='';}
+stick.onpointerdown=e=>{sid=e.pointerId;stick.setPointerCapture(sid);push(e);};
+stick.onpointermove=e=>{if(e.pointerId===sid)push(e);};stick.onpointerup=stick.onpointercancel=release;
+// 滑畫面轉頭（像街景，拖著畫面走）
+let drag=null;const cv=renderer.domElement;
+cv.addEventListener('pointerdown',e=>{if(walk.on&&!drag)drag={id:e.pointerId,x:e.clientX,y:e.clientY};});
+cv.addEventListener('pointermove',e=>{if(!walk.on||!drag||e.pointerId!==drag.id)return;
+  walk.yaw+=(e.clientX-drag.x)*.005;walk.pitch=Math.max(-1.2,Math.min(1.2,walk.pitch+(e.clientY-drag.y)*.004));
+  drag.x=e.clientX;drag.y=e.clientY;eye();});
+for(const n of ['pointerup','pointercancel'])addEventListener(n,e=>{if(drag&&e.pointerId===drag.id)drag=null;});
+addEventListener('keydown',e=>{if(walk.on){walk.keys[e.key.toLowerCase()]=true;if(e.key==='Escape')home();}});
+addEventListener('keyup',e=>{delete walk.keys[e.key.toLowerCase()];});
 // 三組選單：點一下展開，再點一下收起
 const panel=document.getElementById('panel'),tabs=[...document.querySelectorAll('#bar>button')];
 function openPanel(id){panel.style.display=id?'block':'none';
@@ -5428,6 +5484,7 @@ const VIEWS=[['全景',()=>home()],['俯視',()=>top_()],
   ['A 側・大門',()=>look([-6.0,.3,3.2],[2,0,1.1])],['B 側・鏡子',()=>look([-.5,4.6,2.6],[-1.2,-3,.9])],
   ['C 側・兩扇門',()=>look([1.6,1.6,3.2],[-7,.4,1])],['D 側・變電箱',()=>look([-1.5,-4.1,2.8],[-1.5,5,1.1])]];
 for(const [name,fn] of VIEWS)button(name,document.getElementById('p_view'),()=>{fn();openPanel(null);});
+button('🚶 走進去（第一人稱）',document.getElementById('p_view'),startWalk);
 // 家具清單：點名稱展開款式，「看」移到那件家具前面
 const KEY='gym3d-furniture';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY))||{};}catch(e){}
 const list=document.getElementById('p_items');
@@ -5448,6 +5505,7 @@ addEventListener('resize',size);size();home();
 const q=new URLSearchParams(location.hash.slice(1));
 if(q.has('view'))VIEWS[+q.get('view')][1]();
 if(q.has('panel'))openPanel(q.get('panel'));
+if(q.has('walk'))startWalk();
 if(q.has('nogear'))document.getElementById('b_gear').click();
 if(q.has('pick'))q.get('pick').split(',').forEach((v,i)=>furniture[i]&&furniture[i].choose(+v));
 if(q.has('open'))furniture[+q.get('open')].chips.classList.add('open');
