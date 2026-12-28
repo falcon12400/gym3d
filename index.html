@@ -21,7 +21,7 @@ button.on{background:#ffc23d}
 <div id="info">單指旋轉、雙指縮放與平移。尺寸為照片估算值。</div>
 <div id="panel">
 <div id="p_show">
-<button id="b_model" class="on">模型</button><button id="b_points">掃描點</button><button id="b_mirror" class="on">鏡子</button><button id="b_labels">名稱</button><button id="b_gloss" class="on">反光</button><button id="b_cams">拍攝點</button>
+<button id="b_model" class="on">模型</button><button id="b_points">掃描點</button><button id="b_mirror" class="on">鏡子</button><button id="b_labels">名稱</button><button id="b_gloss" class="on">反光</button><button id="b_gear" class="on">器材</button><button id="b_cams">拍攝點</button>
 <select id="shot"><option value="">對照照片…</option></select>
 <label id="alphaWrap">照片濃度 <input id="alpha" type="range" min="0" max="100" value="50"></label>
 </div>
@@ -5283,6 +5283,8 @@ function loadModel(it,op,g){const bin=Uint8Array.from(atob(DATA.assets[op.file])
     turn.position.set(place(b.min.x,b.max.x,it.align[0],to.x),-b.min.y,place(b.max.z,b.min.z,it.align[1],to.z));
     g.add(turn);});}
 const structure=[];
+// 地上的訓練器材，「顯示」裡可一次藏起來（連名稱）
+const GEAR=new Set(['長軟墊','大軟墊','紅藍跳箱','紅黃跳箱','直立墊塊','紅色斜墊','紅色平墊','八角柱墊','黑色墊箱','單槓']),gear=[];
 for(const it of S.items){let o,c;
   if(it.type==='prism'){o=prism(it.points,it.h,it.color);c=it.points.reduce((s,p)=>[s[0]+p[0]/it.points.length,s[1]+p[1]/it.points.length],[0,0]);}
   if(it.type==='cylinder'){o=new THREE.Mesh(new THREE.CylinderGeometry(it.r,it.r,it.h,it.sides),mat(it.color));c=it.center;o.position.copy(V(c[0],c[1],it.h/2));edges(o);}
@@ -5305,8 +5307,9 @@ for(const it of S.items){let o,c;
   if(it.color==='#e8e4da')structure.push(o);
   if(it.z0)o.position.y=it.z0;
   if(!decalNames.has(it.name))model.add(o);
+  if(GEAR.has(it.name))gear.push(o);
   if(it.wall!==undefined)walls[it.wall].decals.push(o); // 貼牆的柱子跟著牆一起隱藏
-  labels.add(label(it.name,V(c[0],c[1],Math.min(it.h,2.2)+.25)));}
+  {const tag=label(it.name,V(c[0],c[1],Math.min(it.h,2.2)+.25));labels.add(tag);if(GEAR.has(it.name))gear.push(tag);}}
 // 鏡子：掛在指定牆面上，真的會反射
 const mirrors=[];
 for(const mr of (S.mirrors||[])){const w=walls[mr.wall],{a,b}=w,yAt=x=>a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
@@ -5412,6 +5415,7 @@ photo.style.zIndex=1;for(const id of ['bar','panel','info'])document.getElementB
 for(const [id,o] of [['model',model],['points',points],['cams',cams],['labels',labels]]){const b=document.getElementById('b_'+id);
   b.onclick=()=>{o.visible=!o.visible;b.classList.toggle('on',o.visible);};}
 document.getElementById('b_gloss').onclick=e=>{const on=e.target.classList.toggle('on');if(gloss)gloss.visible=on;};
+document.getElementById('b_gear').onclick=e=>{const on=e.target.classList.toggle('on');for(const o of gear)o.visible=on;};
 // 三組選單：點一下展開，再點一下收起
 const panel=document.getElementById('panel'),tabs=[...document.querySelectorAll('#bar>button')];
 function openPanel(id){panel.style.display=id?'block':'none';
@@ -5444,6 +5448,7 @@ addEventListener('resize',size);size();home();
 const q=new URLSearchParams(location.hash.slice(1));
 if(q.has('view'))VIEWS[+q.get('view')][1]();
 if(q.has('panel'))openPanel(q.get('panel'));
+if(q.has('nogear'))document.getElementById('b_gear').click();
 if(q.has('pick'))q.get('pick').split(',').forEach((v,i)=>furniture[i]&&furniture[i].choose(+v));
 if(q.has('open'))furniture[+q.get('open')].chips.classList.add('open');
 if(q.has('top'))top_();if(q.has('shot'))goto(+q.get('shot'));if(q.has('nopoints'))points.visible=false;
