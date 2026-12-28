@@ -14,7 +14,7 @@ button.on{background:#ffc23d}
 <img id="photo" alt="">
 <div id="info">單指旋轉、雙指縮放與平移。尺寸為照片估算值。</div>
 <div id="bar">
-<button id="b_model" class="on">模型</button><button id="b_points" class="on">掃描點</button><button id="b_cams">拍攝點</button><button id="b_labels">名稱</button><button id="b_top">俯視</button><button id="b_home">全景</button>
+<button id="b_model" class="on">模型</button><button id="b_points">掃描點</button><button id="b_cams">拍攝點</button><button id="b_labels">名稱</button><button id="b_top">俯視</button><button id="b_home">全景</button>
 <select id="shot"><option value="">對照照片…</option></select>
 <label>照片濃度 <input id="alpha" type="range" min="0" max="100" value="50"></label>
 </div>
@@ -1182,6 +1182,7 @@ for(const it of S.items){let o,c;
  col.forEach((v,i)=>cl[i]=v/255);
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(cl,3));
  points.add(new THREE.Points(geo,new THREE.PointsMaterial({size:DATA.pointSize,vertexColors:true})));}
+points.visible=false; // 預設關閉掃描點，按鈕可再打開
 const sel=document.getElementById('shot'),photo=document.getElementById('photo'),alpha=document.getElementById('alpha');
 DATA.cameras.forEach((k,i)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.07,10,8),new THREE.MeshBasicMaterial({color:0xff3b30}));
   m.position.copy(V(...k.pos));cams.add(m);sel.add(new Option(`照片 ${i+1}（${k.name}）`,i));});
